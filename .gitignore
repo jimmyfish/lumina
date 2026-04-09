@@ -1,0 +1,12 @@
+configs/*
+!configs/.gitkeep
+
+*.yaml
+*.bak
+
+*test*
+mt5_data/*
+!mt5_data/.gitkeep
+
+fest_reports/*
+!fest_reports/.gitkeep

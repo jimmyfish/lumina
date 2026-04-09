@@ -1,0 +1,60 @@
+# fest.yaml — MACD Fest backtest configuration
+
+# Strategy
+trade_symbols:
+  - [EURUSD, H1]
+  - [NZDUSD, H1]
+macd_fast: 12
+macd_slow: 26
+macd_signal: 9
+max_open_trades: 5            # per symbol/timeframe; 0 = unlimited
+multiple_entry_in_single_trend: true
+strict_histogram: true
+
+# Range filter
+use_range_filter: true
+range_mode: HISTOGRAM          # or MACD
+range_min_points: 20
+range_max_points: 500
+
+# Risk
+manual_lot_size: 0.1
+stop_loss_pct: 3.0
+target_profit_pct: 5.0         # trailing activates at this %; hard TP if trailing off
+min_distance_points: 200
+
+# Exits
+exit_on_reverse: false
+use_trailing: true
+trailing_step_points: 20
+
+# Entry
+min_histogram_value: 0.0
+
+# Session filter
+use_session_filter: true
+use_hour_filter: false
+avoid_hours:
+
+use_asian_session: true
+asian_start: 1
+asian_end: 9
+use_european_session: true
+european_start: 8
+european_end: 16
+use_us_session: true
+us_start: 13
+us_end: 22
+
+# Day filter (Python weekday: Mon=0 .. Sun=6)
+use_day_filter: true
+trade_monday: true
+trade_tuesday: true
+trade_wednesday: true
+trade_thursday: true
+trade_friday: false
+trade_sunday: true
+
+# Backtest date range
+start_date: "2020-01-01"
+end_date: "2026-12-31"

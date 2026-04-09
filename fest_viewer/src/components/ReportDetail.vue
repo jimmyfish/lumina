@@ -1,0 +1,890 @@
+<script setup>
+import { computed, ref } from 'vue'
+import { Bar, Doughnut } from 'vue-chartjs'
+import {
+  Chart as ChartJS,
+  CategoryScale,
+  LinearScale,
+  BarElement,
+  ArcElement,
+  Tooltip,
+  Legend,
+} from 'chart.js'
+import EquityChart from './EquityChart.vue'
+
+ChartJS.register(CategoryScale, LinearScale, BarElement, ArcElement, Tooltip, Legend)
+
+const props = defineProps({
+  report: Object,
+  reportKey: String,
+})
+
+// ── Core data ──
+const trades = computed(() => props.report?.trades || [])
+const pnls = computed(() => trades.value.map(t => t.pnl || 0))
+const totalPnl = computed(() => pnls.value.reduce((a, b) => a + b, 0))
+const wins = computed(() => pnls.value.filter(p => p > 0))
+const losses = computed(() => pnls.value.filter(p => p <= 0))
+const grossWin = computed(() => wins.value.reduce((a, b) => a + b, 0))
+const grossLoss = computed(() => Math.abs(losses.value.reduce((a, b) => a + b, 0)))
+const winRate = computed(() => trades.value.length ? (100 * wins.value.length / trades.value.length) : 0)
+const profitFactor = computed(() => grossLoss.value > 0 ? (grossWin.value / grossLoss.value) : Infinity)
+const avgTrade = computed(() => trades.value.length ? totalPnl.value / trades.value.length : 0)
+const bestTrade = computed(() => pnls.value.length ? Math.max(...pnls.value) : 0)
+const worstTrade = computed(() => pnls.value.length ? Math.min(...pnls.value) : 0)
+
+// drawdown from report stats
+const maxDD = computed(() => props.report?.stats?.max_drawdown || 0)
+const maxDDPct = computed(() => props.report?.stats?.['max_drawdown_%'] || 0)
+
+const initialBalance = computed(() => props.report?.config?.initial_balance || 10000)
+const returnPct = computed(() => (totalPnl.value / initialBalance.value) * 100)
+
+const dataSources = computed(() => {
+  const ds = props.report?.data_sources
+  if (!ds) return []
+  return Object.entries(ds).map(([pair, src]) => ({ pair, src }))
+})
+
+// ── Stat cards ──
+const statCards = computed(() => [
+  { label: 'Net P&L', value: fmtUsd(totalPnl.value), sub: fmtPct(returnPct.value) + ' return', tone: totalPnl.value >= 0 ? 'green' : 'red' },
+  { label: 'Trades', value: trades.value.length, sub: `${wins.value.length}W / ${losses.value.length}L`, tone: 'neutral' },
+  { label: 'Win Rate', value: winRate.value.toFixed(1) + '%', sub: winRate.value >= 50 ? 'Above 50%' : 'Below 50%', tone: winRate.value >= 50 ? 'green' : 'red' },
+  { label: 'Profit Factor', value: profitFactor.value === Infinity ? 'INF' : profitFactor.value.toFixed(2), sub: `${fmtUsd(grossWin.value)} / ${fmtUsd(grossLoss.value)}`, tone: profitFactor.value >= 1 ? 'green' : 'red' },
+  { label: 'Avg Trade', value: fmtUsd(avgTrade.value), sub: `Best ${fmtUsd(bestTrade.value)}`, tone: avgTrade.value >= 0 ? 'green' : 'red' },
+  { label: 'Max Drawdown', value: fmtUsd(maxDD.value), sub: fmtPct(maxDDPct.value), tone: 'red' },
+])
+
+function fmtUsd(v) {
+  const sign = v > 0 ? '+' : v < 0 ? '-' : ''
+  return sign + '$' + Math.abs(v).toFixed(2)
+}
+function fmtPct(v) {
+  const sign = v > 0 ? '+' : ''
+  return sign + v.toFixed(2) + '%'
+}
+
+// ── Per-symbol breakdown ──
+const symbolStats = computed(() => {
+  const map = {}
+  for (const t of trades.value) {
+    const key = `${t.symbol} ${t.tf}`
+    if (!map[key]) map[key] = { symbol: t.symbol, tf: t.tf, trades: 0, wins: 0, pnl: 0, buys: 0, sells: 0 }
+    map[key].trades++
+    if ((t.pnl || 0) > 0) map[key].wins++
+    map[key].pnl += (t.pnl || 0)
+    if (t.dir === 'BUY') map[key].buys++
+    else map[key].sells++
+  }
+  return Object.values(map).sort((a, b) => b.pnl - a.pnl)
+})
+
+// ── Monthly returns ──
+const monthlyReturns = computed(() => {
+  const map = {}
+  for (const t of trades.value) {
+    if (!t.exit_time) continue
+    const d = new Date(t.exit_time)
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+    if (!map[key]) map[key] = { month: key, pnl: 0, trades: 0, wins: 0 }
+    map[key].pnl += (t.pnl || 0)
+    map[key].trades++
+    if ((t.pnl || 0) > 0) map[key].wins++
+  }
+  return Object.values(map).sort((a, b) => a.month.localeCompare(b.month))
+})
+
+// ── Monthly bar chart ──
+const monthlyChartData = computed(() => ({
+  labels: monthlyReturns.value.map(m => m.month),
+  datasets: [{
+    data: monthlyReturns.value.map(m => m.pnl),
+    backgroundColor: monthlyReturns.value.map(m => m.pnl >= 0 ? 'rgba(16, 185, 129, 0.7)' : 'rgba(239, 68, 68, 0.7)'),
+    borderColor: monthlyReturns.value.map(m => m.pnl >= 0 ? '#10b981' : '#ef4444'),
+    borderWidth: 1,
+    borderRadius: 4,
+  }],
+}))
+const monthlyChartOpts = {
+  animation: false,
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      backgroundColor: '#1a2235',
+      titleColor: '#94a3b8',
+      bodyColor: '#f1f5f9',
+      borderColor: '#334155',
+      borderWidth: 1,
+      padding: 10,
+      bodyFont: { size: 12, family: "'JetBrains Mono', monospace" },
+      callbacks: { label: (ctx) => ` P&L: $${ctx.raw.toFixed(2)}` },
+    },
+  },
+  scales: {
+    x: { ticks: { color: '#475569', font: { size: 10 } }, grid: { display: false } },
+    y: {
+      ticks: { color: '#475569', font: { size: 10, family: "'JetBrains Mono', monospace" }, callback: v => '$' + v },
+      grid: { color: 'rgba(30, 41, 59, 0.5)' },
+    },
+  },
+}
+
+// ── Win/Loss donut ──
+const donutData = computed(() => ({
+  labels: ['Wins', 'Losses'],
+  datasets: [{
+    data: [wins.value.length, losses.value.length],
+    backgroundColor: ['rgba(16, 185, 129, 0.8)', 'rgba(239, 68, 68, 0.8)'],
+    borderColor: ['#10b981', '#ef4444'],
+    borderWidth: 2,
+    hoverOffset: 4,
+  }],
+}))
+const donutOpts = {
+  animation: false,
+  responsive: true,
+  maintainAspectRatio: false,
+  cutout: '68%',
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      backgroundColor: '#1a2235',
+      bodyColor: '#f1f5f9',
+      borderColor: '#334155',
+      borderWidth: 1,
+    },
+  },
+}
+
+// ── PnL distribution histogram ──
+const pnlDistribution = computed(() => {
+  if (pnls.value.length === 0) return { labels: [], data: [], colors: [] }
+  const min = Math.min(...pnls.value)
+  const max = Math.max(...pnls.value)
+  const range = max - min || 1
+  const bucketCount = 20
+  const bucketSize = range / bucketCount
+  const buckets = Array(bucketCount).fill(0)
+  const labels = []
+  for (let i = 0; i < bucketCount; i++) {
+    const lo = min + i * bucketSize
+    labels.push(lo.toFixed(0))
+  }
+  for (const p of pnls.value) {
+    let idx = Math.floor((p - min) / bucketSize)
+    if (idx >= bucketCount) idx = bucketCount - 1
+    buckets[idx]++
+  }
+  const colors = labels.map(l => parseFloat(l) >= 0 ? 'rgba(16, 185, 129, 0.7)' : 'rgba(239, 68, 68, 0.7)')
+  return { labels, data: buckets, colors }
+})
+
+const distChartData = computed(() => ({
+  labels: pnlDistribution.value.labels,
+  datasets: [{
+    data: pnlDistribution.value.data,
+    backgroundColor: pnlDistribution.value.colors,
+    borderWidth: 0,
+    borderRadius: 2,
+  }],
+}))
+const distChartOpts = {
+  animation: false,
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      backgroundColor: '#1a2235',
+      bodyColor: '#f1f5f9',
+      borderColor: '#334155',
+      borderWidth: 1,
+      bodyFont: { family: "'JetBrains Mono', monospace" },
+    },
+  },
+  scales: {
+    x: { ticks: { color: '#475569', font: { size: 9 }, maxRotation: 0, maxTicksLimit: 8 }, grid: { display: false } },
+    y: { ticks: { color: '#475569', font: { size: 10 } }, grid: { color: 'rgba(30, 41, 59, 0.5)' } },
+  },
+}
+
+// ── Trade table ──
+const filterSymbol = ref('ALL')
+const filterDir = ref('ALL')
+const sortField = ref('exit_time')
+const sortAsc = ref(false)
+
+const symbols = computed(() => ['ALL', ...new Set(trades.value.map(t => t.symbol))])
+const directions = ['ALL', 'BUY', 'SELL']
+
+const filteredTrades = computed(() => {
+  let list = [...trades.value]
+  if (filterSymbol.value !== 'ALL') list = list.filter(t => t.symbol === filterSymbol.value)
+  if (filterDir.value !== 'ALL') list = list.filter(t => t.dir === filterDir.value)
+  list.sort((a, b) => {
+    let va = a[sortField.value], vb = b[sortField.value]
+    if (typeof va === 'string') { va = va || ''; vb = vb || '' }
+    if (va < vb) return sortAsc.value ? -1 : 1
+    if (va > vb) return sortAsc.value ? 1 : -1
+    return 0
+  })
+  return list
+})
+
+function toggleSort(field) {
+  if (sortField.value === field) sortAsc.value = !sortAsc.value
+  else { sortField.value = field; sortAsc.value = false }
+}
+
+function sortIndicator(field) {
+  if (sortField.value !== field) return ''
+  return sortAsc.value ? ' ^' : ' v'
+}
+
+function formatTime(t) {
+  if (!t) return '-'
+  return t.replace('T', ' ').substring(0, 16)
+}
+
+// ── Exit reasons breakdown ──
+const exitReasons = computed(() => {
+  const map = {}
+  for (const t of trades.value) {
+    const reason = t.reason || 'Unknown'
+    // Normalize: strip the dollar amount for grouping
+    const key = reason.replace(/\s*\(\$[\d.,]+\)/, '')
+    if (!map[key]) map[key] = { reason: key, count: 0, pnl: 0 }
+    map[key].count++
+    map[key].pnl += (t.pnl || 0)
+  }
+  return Object.values(map).sort((a, b) => b.count - a.count)
+})
+
+// ── Config sections ──
+const configOpen = ref(false)
+const configSections = computed(() => {
+  const c = props.report?.config
+  if (!c) return []
+  return [
+    { title: 'Strategy', items: pick(c, ['macd_fast','macd_slow','macd_signal','strict_histogram','min_histogram_value','multiple_entry_in_single_trend']) },
+    { title: 'Symbols', items: { trade_symbols: c.trade_symbols } },
+    { title: 'Risk', items: pick(c, ['manual_lot_size','stop_loss_pct','target_profit_pct','min_distance_points','max_open_trades']) },
+    { title: 'Exits', items: pick(c, ['exit_on_reverse','use_trailing','trailing_step_points']) },
+    { title: 'Range Filter', items: pick(c, ['use_range_filter','range_mode','range_min_points','range_max_points']) },
+    { title: 'Session', items: pick(c, ['use_session_filter','use_hour_filter','avoid_hours','use_asian_session','asian_start','asian_end','use_european_session','european_start','european_end','use_us_session','us_start','us_end']) },
+    { title: 'Days', items: pick(c, ['use_day_filter','trade_monday','trade_tuesday','trade_wednesday','trade_thursday','trade_friday','trade_sunday']) },
+    { title: 'Data', items: pick(c, ['data_source','start_date','end_date','initial_balance']) },
+  ]
+})
+
+function pick(obj, keys) {
+  const r = {}
+  for (const k of keys) if (k in obj) r[k] = obj[k]
+  return r
+}
+
+function fmtConfigVal(val) {
+  if (Array.isArray(val)) return val.map(v => Array.isArray(v) ? v.join('/') : v).join(', ')
+  if (typeof val === 'boolean') return val ? 'Yes' : 'No'
+  return String(val)
+}
+</script>
+
+<template>
+  <div class="report">
+    <!-- Header -->
+    <header class="report-header">
+      <div>
+        <h1>Backtest Report</h1>
+        <div class="report-meta">
+          <span class="meta-tag" v-for="ds in dataSources" :key="ds.pair">{{ ds.pair }}: {{ ds.src }}</span>
+          <span class="meta-date" v-if="report?.config?.start_date">{{ report.config.start_date }} to {{ report.config.end_date }}</span>
+        </div>
+      </div>
+      <div class="header-pnl" :class="totalPnl >= 0 ? 'tone-green' : 'tone-red'">
+        {{ fmtUsd(totalPnl) }}
+      </div>
+    </header>
+
+    <!-- Stat Cards -->
+    <section class="stat-cards">
+      <div v-for="s in statCards" :key="s.label" class="stat-card" :class="'tone-' + s.tone">
+        <div class="stat-label">{{ s.label }}</div>
+        <div class="stat-value">{{ s.value }}</div>
+        <div class="stat-sub">{{ s.sub }}</div>
+      </div>
+    </section>
+
+    <!-- Equity Chart -->
+    <section v-if="report?.equity" class="section">
+      <h2>Equity Curve</h2>
+      <EquityChart :equity="report.equity" :chartKey="reportKey" :initialBalance="initialBalance" />
+    </section>
+
+    <!-- Charts Row: Monthly + Donut + Distribution -->
+    <section class="charts-row">
+      <div class="chart-panel wide">
+        <h2>Monthly P&L</h2>
+        <div class="chart-box">
+          <Bar :data="monthlyChartData" :options="monthlyChartOpts" />
+        </div>
+      </div>
+      <div class="chart-panel narrow">
+        <h2>Win / Loss</h2>
+        <div class="donut-box">
+          <Doughnut :data="donutData" :options="donutOpts" />
+          <div class="donut-center">
+            <span class="donut-pct">{{ winRate.toFixed(0) }}%</span>
+            <span class="donut-label">win rate</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>P&L Distribution</h2>
+      <div class="chart-box-sm">
+        <Bar :data="distChartData" :options="distChartOpts" />
+      </div>
+    </section>
+
+    <!-- Per-Symbol Breakdown -->
+    <section class="section">
+      <h2>Per-Symbol Breakdown</h2>
+      <div class="table-wrap compact">
+        <table>
+          <thead>
+            <tr>
+              <th>Symbol</th><th>TF</th><th>Trades</th><th>Buys</th><th>Sells</th>
+              <th>Wins</th><th>Win Rate</th><th>P&L</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="s in symbolStats" :key="s.symbol + s.tf">
+              <td class="cell-symbol">{{ s.symbol }}</td>
+              <td>{{ s.tf }}</td>
+              <td>{{ s.trades }}</td>
+              <td>{{ s.buys }}</td>
+              <td>{{ s.sells }}</td>
+              <td>{{ s.wins }}</td>
+              <td :class="(s.wins/s.trades*100) >= 50 ? 'c-green' : 'c-red'">
+                {{ (s.wins / s.trades * 100).toFixed(1) }}%
+              </td>
+              <td :class="s.pnl >= 0 ? 'c-green' : 'c-red'" class="cell-mono">
+                {{ fmtUsd(s.pnl) }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Exit Reasons -->
+    <section class="section">
+      <h2>Exit Reasons</h2>
+      <div class="reason-grid">
+        <div v-for="r in exitReasons" :key="r.reason" class="reason-card">
+          <div class="reason-name">{{ r.reason }}</div>
+          <div class="reason-stats">
+            <span class="reason-count">{{ r.count }} trades</span>
+            <span :class="r.pnl >= 0 ? 'c-green' : 'c-red'" class="cell-mono">{{ fmtUsd(r.pnl) }}</span>
+          </div>
+          <div class="reason-bar-track">
+            <div
+              class="reason-bar-fill"
+              :class="r.pnl >= 0 ? 'fill-green' : 'fill-red'"
+              :style="{ width: Math.min(100, r.count / trades.length * 100) + '%' }"
+            ></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Monthly Returns Table -->
+    <section class="section">
+      <h2>Monthly Returns</h2>
+      <div class="monthly-grid">
+        <div
+          v-for="m in monthlyReturns"
+          :key="m.month"
+          class="monthly-cell"
+          :class="m.pnl >= 0 ? 'month-green' : 'month-red'"
+        >
+          <div class="month-label">{{ m.month }}</div>
+          <div class="month-pnl">{{ fmtUsd(m.pnl) }}</div>
+          <div class="month-meta">{{ m.trades }}T / {{ m.wins }}W</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Trade Log -->
+    <section class="section">
+      <h2>Trade Log</h2>
+      <div class="table-controls">
+        <div class="filter-group">
+          <label>Symbol</label>
+          <select v-model="filterSymbol">
+            <option v-for="s in symbols" :key="s" :value="s">{{ s }}</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label>Direction</label>
+          <select v-model="filterDir">
+            <option v-for="d in directions" :key="d" :value="d">{{ d }}</option>
+          </select>
+        </div>
+        <div class="trade-count">{{ filteredTrades.length }} of {{ trades.length }} trades</div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th @click="toggleSort('symbol')" class="sortable">Symbol{{ sortIndicator('symbol') }}</th>
+              <th @click="toggleSort('tf')" class="sortable">TF{{ sortIndicator('tf') }}</th>
+              <th @click="toggleSort('dir')" class="sortable">Dir{{ sortIndicator('dir') }}</th>
+              <th>Lots</th>
+              <th @click="toggleSort('entry_time')" class="sortable">Entry{{ sortIndicator('entry_time') }}</th>
+              <th>Entry Px</th>
+              <th @click="toggleSort('exit_time')" class="sortable">Exit{{ sortIndicator('exit_time') }}</th>
+              <th>Exit Px</th>
+              <th @click="toggleSort('pnl')" class="sortable">P&L{{ sortIndicator('pnl') }}</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(t, i) in filteredTrades" :key="i">
+              <td class="cell-symbol">{{ t.symbol }}</td>
+              <td>{{ t.tf }}</td>
+              <td>
+                <span class="dir-badge" :class="t.dir === 'BUY' ? 'dir-buy' : 'dir-sell'">{{ t.dir }}</span>
+              </td>
+              <td class="cell-mono">{{ t.lots }}</td>
+              <td class="cell-mono cell-time">{{ formatTime(t.entry_time) }}</td>
+              <td class="cell-mono">{{ t.entry_price }}</td>
+              <td class="cell-mono cell-time">{{ formatTime(t.exit_time) }}</td>
+              <td class="cell-mono">{{ t.exit_price }}</td>
+              <td :class="(t.pnl || 0) >= 0 ? 'c-green' : 'c-red'" class="cell-mono cell-pnl">
+                {{ (t.pnl || 0) >= 0 ? '+' : '' }}{{ (t.pnl || 0).toFixed(2) }}
+              </td>
+              <td class="cell-reason">{{ t.reason }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Config -->
+    <section class="section">
+      <h2 class="config-toggle" @click="configOpen = !configOpen">
+        Configuration
+        <svg :class="{ rotated: configOpen }" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+      </h2>
+      <div v-if="configOpen" class="config-sections">
+        <div v-for="sec in configSections" :key="sec.title" class="config-block">
+          <h3>{{ sec.title }}</h3>
+          <div class="config-pairs">
+            <template v-for="(val, key) in sec.items" :key="key">
+              <span class="config-key">{{ key }}</span>
+              <span class="config-val" :class="{ 'val-bool-yes': val === true, 'val-bool-no': val === false }">
+                {{ fmtConfigVal(val) }}
+              </span>
+            </template>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.report {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+/* ── Header ── */
+.report-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 24px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+h1 {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+}
+.report-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.meta-tag {
+  font-size: 11px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  padding: 2px 8px;
+  border-radius: 4px;
+  color: var(--text-muted);
+  font-family: 'JetBrains Mono', monospace;
+}
+.meta-date {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 2px 8px;
+}
+.header-pnl {
+  font-size: 28px;
+  font-weight: 700;
+  font-family: 'JetBrains Mono', monospace;
+  letter-spacing: -1px;
+}
+.header-pnl.tone-green { color: var(--green); }
+.header-pnl.tone-red { color: var(--red); }
+
+/* ── Stat Cards ── */
+.stat-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+  margin-bottom: 28px;
+}
+.stat-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  transition: border-color 0.2s;
+}
+.stat-card:hover { border-color: var(--border-light); }
+.stat-card.tone-green { border-left: 3px solid var(--green); }
+.stat-card.tone-red { border-left: 3px solid var(--red); }
+.stat-card.tone-neutral { border-left: 3px solid var(--accent); }
+.stat-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  font-weight: 500;
+}
+.stat-value {
+  font-size: 20px;
+  font-weight: 700;
+  margin-top: 4px;
+  font-family: 'JetBrains Mono', monospace;
+  letter-spacing: -0.5px;
+}
+.tone-green .stat-value { color: var(--green); }
+.tone-red .stat-value { color: var(--red); }
+.tone-neutral .stat-value { color: var(--text-primary); }
+.stat-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* ── Sections ── */
+.section {
+  margin-bottom: 28px;
+}
+h2 {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* ── Charts ── */
+.charts-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+@media (max-width: 800px) {
+  .charts-row { grid-template-columns: 1fr; }
+}
+.chart-panel {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+}
+.chart-panel h2 { margin-bottom: 8px; }
+.chart-box { height: 240px; }
+.chart-box-sm {
+  height: 200px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.donut-box {
+  height: 200px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.donut-center {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.donut-pct {
+  font-size: 24px;
+  font-weight: 700;
+  font-family: 'JetBrains Mono', monospace;
+  color: var(--text-primary);
+}
+.donut-label {
+  font-size: 10px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* ── Tables ── */
+.table-wrap {
+  max-height: 500px;
+  overflow: auto;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.table-wrap::-webkit-scrollbar { width: 6px; height: 6px; }
+.table-wrap::-webkit-scrollbar-track { background: transparent; }
+.table-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+.table-wrap.compact { max-height: none; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+th {
+  background: var(--bg-secondary);
+  padding: 10px 12px;
+  text-align: left;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border);
+}
+th.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+th.sortable:hover { color: var(--text-secondary); }
+td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+tr:hover td { background: var(--bg-card-hover); }
+tr:last-child td { border-bottom: none; }
+
+.cell-symbol { font-weight: 600; color: var(--text-primary); }
+.cell-mono { font-family: 'JetBrains Mono', monospace; font-size: 11px; }
+.cell-time { color: var(--text-muted); font-size: 11px; }
+.cell-pnl { font-weight: 600; }
+.cell-reason { font-size: 11px; color: var(--text-muted); max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+
+.c-green { color: var(--green); }
+.c-red { color: var(--red); }
+
+.dir-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+  letter-spacing: 0.3px;
+}
+.dir-buy { background: var(--green-soft); color: var(--green); }
+.dir-sell { background: var(--red-soft); color: var(--red); }
+
+/* ── Table controls ── */
+.table-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.filter-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.filter-group label {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.filter-group select {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-family: 'JetBrains Mono', monospace;
+  cursor: pointer;
+  outline: none;
+}
+.filter-group select:focus { border-color: var(--accent); }
+.trade-count {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* ── Exit Reasons ── */
+.reason-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.reason-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+.reason-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+.reason-stats {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+}
+.reason-count { color: var(--text-muted); }
+.reason-bar-track {
+  height: 3px;
+  background: var(--border);
+  border-radius: 2px;
+  margin-top: 8px;
+  overflow: hidden;
+}
+.reason-bar-fill {
+  height: 100%;
+  border-radius: 2px;
+  transition: width 0.3s;
+}
+.fill-green { background: var(--green); }
+.fill-red { background: var(--red); }
+
+/* ── Monthly grid ── */
+.monthly-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+.monthly-cell {
+  border-radius: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  transition: transform 0.15s;
+}
+.monthly-cell:hover { transform: translateY(-1px); }
+.month-green { background: var(--green-soft); border-color: rgba(16, 185, 129, 0.2); }
+.month-red { background: var(--red-soft); border-color: rgba(239, 68, 68, 0.2); }
+.month-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: 'JetBrains Mono', monospace;
+}
+.month-pnl {
+  font-size: 15px;
+  font-weight: 700;
+  font-family: 'JetBrains Mono', monospace;
+  margin-top: 2px;
+}
+.month-green .month-pnl { color: var(--green); }
+.month-red .month-pnl { color: var(--red); }
+.month-meta {
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* ── Config ── */
+.config-toggle {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+}
+.config-toggle svg {
+  transition: transform 0.2s;
+  color: var(--text-muted);
+}
+.config-toggle svg.rotated { transform: rotate(180deg); }
+.config-toggle:hover { color: var(--text-primary); }
+
+.config-sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.config-block {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+}
+.config-block h3 {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.config-pairs {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  font-size: 12px;
+}
+.config-key {
+  color: var(--text-muted);
+  padding: 3px 0;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+}
+.config-val {
+  color: var(--text-primary);
+  padding: 3px 0;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+}
+.val-bool-yes { color: var(--green); }
+.val-bool-no { color: var(--text-muted); opacity: 0.5; }
+</style>
