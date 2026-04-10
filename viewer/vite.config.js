@@ -7,5 +7,5 @@ export default defineConfig({
   server: {
     port: 5173,
   },
-  publicDir: path.resolve(__dirname, '../fest_reports'),
+  publicDir: path.resolve(__dirname, '../reports'),
 })

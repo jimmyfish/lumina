@@ -10,3 +10,6 @@ mt5_data/*
 
 fest_reports/*
 !fest_reports/.gitkeep
+
+reports/*
+!reports/.gitkeep

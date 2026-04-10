@@ -52,7 +52,7 @@ const chartData = computed(() => {
         pointRadius: 0,
         pointHitRadius: 6,
         borderWidth: 2,
-        tension: 0.1,
+        tension: 0.3,
         order: 1,
       },
       {
@@ -63,7 +63,7 @@ const chartData = computed(() => {
         fill: true,
         pointRadius: 0,
         borderWidth: 1,
-        tension: 0.1,
+        tension: 0.3,
         yAxisID: 'dd',
         order: 2,
       },

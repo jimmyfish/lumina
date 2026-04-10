@@ -269,7 +269,7 @@ const configSections = computed(() => {
   const c = props.report?.config
   if (!c) return []
   return [
-    { title: 'Strategy', items: pick(c, ['macd_fast','macd_slow','macd_signal','strict_histogram','min_histogram_value','multiple_entry_in_single_trend']) },
+    { title: 'Strategy', items: pick(c, ['macd_fast','macd_slow','macd_signal','strict_histogram','min_histogram_value']) },
     { title: 'Symbols', items: { trade_symbols: c.trade_symbols } },
     { title: 'Risk', items: pick(c, ['manual_lot_size','stop_loss_pct','target_profit_pct','min_distance_points','max_open_trades']) },
     { title: 'Exits', items: pick(c, ['exit_on_reverse','use_trailing','trailing_step_points']) },
@@ -290,6 +290,142 @@ function fmtConfigVal(val) {
   if (Array.isArray(val)) return val.map(v => Array.isArray(v) ? v.join('/') : v).join(', ')
   if (typeof val === 'boolean') return val ? 'Yes' : 'No'
   return String(val)
+}
+
+// ── Config export: YAML ──
+function configToYaml() {
+  const c = props.report?.config
+  if (!c) return ''
+  const lines = ['# fest.yaml — MACD Fest backtest configuration', '']
+  const yamlVal = (v) => {
+    if (v === null || v === undefined) return 'null'
+    if (typeof v === 'boolean') return v ? 'true' : 'false'
+    if (typeof v === 'string') return /[:#{}[\],&*?|>!%@`]/.test(v) ? `"${v}"` : v
+    return String(v)
+  }
+  const sections = [
+    { comment: '# Strategy', keys: ['macd_fast','macd_slow','macd_signal','strict_histogram','min_histogram_value'] },
+    { comment: '# Symbols', keys: ['trade_symbols'] },
+    { comment: '# Risk', keys: ['manual_lot_size','stop_loss_pct','target_profit_pct','min_distance_points','max_open_trades'] },
+    { comment: '# Exits', keys: ['exit_on_reverse','use_trailing','trailing_step_points'] },
+    { comment: '# Range filter', keys: ['use_range_filter','range_mode','range_min_points','range_max_points'] },
+    { comment: '# Entry', keys: ['min_histogram_value'] },
+    { comment: '# Session filter', keys: ['use_session_filter','use_hour_filter','avoid_hours','use_asian_session','asian_start','asian_end','use_european_session','european_start','european_end','use_us_session','us_start','us_end'] },
+    { comment: '# Day filter', keys: ['use_day_filter','trade_monday','trade_tuesday','trade_wednesday','trade_thursday','trade_friday','trade_sunday'] },
+    { comment: '# Backtest', keys: ['data_source','start_date','end_date','initial_balance'] },
+  ]
+  const written = new Set()
+  for (const sec of sections) {
+    lines.push(sec.comment)
+    for (const k of sec.keys) {
+      if (written.has(k) || !(k in c)) continue
+      written.add(k)
+      if (k === 'trade_symbols' && Array.isArray(c[k])) {
+        lines.push('trade_symbols:')
+        for (const pair of c[k]) {
+          const items = Array.isArray(pair) ? pair : [pair]
+          lines.push(`  - [${items.join(', ')}]`)
+        }
+      } else if (k === 'avoid_hours' && Array.isArray(c[k])) {
+        lines.push(`avoid_hours: [${c[k].join(', ')}]`)
+      } else if (k === 'avoid_hours' && (c[k] === null || c[k] === undefined || c[k] === '')) {
+        lines.push('avoid_hours:')
+      } else {
+        lines.push(`${k}: ${yamlVal(c[k])}`)
+      }
+    }
+    lines.push('')
+  }
+  return lines.join('\n')
+}
+
+// ── Config export: MT5 .set format ──
+// Maps Python config keys → MQ5 input parameter names
+const PY_TO_MQ5 = {
+  trade_symbols: { name: 'TradeSymbols', type: 'string', transform: (v) => Array.isArray(v) ? v.map(p => Array.isArray(p) ? p.join('-') : p).join(',') : String(v) },
+  macd_fast: { name: 'MACD_Fast', type: 'int' },
+  macd_slow: { name: 'MACD_Slow', type: 'int' },
+  macd_signal: { name: 'MACD_Signal', type: 'int' },
+  max_open_trades: { name: 'MaxOpenTrades', type: 'int' },
+  strict_histogram: { name: 'StrictHistogram', type: 'bool' },
+  use_range_filter: { name: 'UseRangeFilter', type: 'bool' },
+  range_mode: { name: 'RangeMode', type: 'enum', transform: (v) => v === 'MACD' ? '1' : '0' },
+  range_min_points: { name: 'RangeMinPoints', type: 'int' },
+  range_max_points: { name: 'RangeMaxPoints', type: 'int' },
+  manual_lot_size: { name: 'ManualLotSize', type: 'double' },
+  stop_loss_pct: { name: 'StopLossPct', type: 'double' },
+  target_profit_pct: { name: 'TargetProfitPct', type: 'double' },
+  min_distance_points: { name: 'MinDistancePoints', type: 'int' },
+  exit_on_reverse: { name: 'ExitOnReverse', type: 'bool' },
+  use_trailing: { name: 'UseTrailing', type: 'bool' },
+  trailing_step_points: { name: 'TrailingStepPoints', type: 'int' },
+  min_histogram_value: { name: 'MinHistogramValue', type: 'double' },
+  use_session_filter: { name: 'UseSessionFilter', type: 'bool' },
+  use_hour_filter: { name: 'UseHourFilter', type: 'bool' },
+  avoid_hours: { name: 'AvoidHours', type: 'string', transform: (v) => Array.isArray(v) ? v.join(',') : (v || '') },
+  use_asian_session: { name: 'UseAsianSession', type: 'bool' },
+  asian_start: { name: 'AsianStart', type: 'int' },
+  asian_end: { name: 'AsianEnd', type: 'int' },
+  use_european_session: { name: 'UseEuropeanSession', type: 'bool' },
+  european_start: { name: 'EuropeanStart', type: 'int' },
+  european_end: { name: 'EuropeanEnd', type: 'int' },
+  use_us_session: { name: 'UseUSSession', type: 'bool' },
+  us_start: { name: 'USStart', type: 'int' },
+  us_end: { name: 'USEnd', type: 'int' },
+  use_day_filter: { name: 'UseDayFilter', type: 'bool' },
+  trade_monday: { name: 'TradeMonday', type: 'bool' },
+  trade_tuesday: { name: 'TradeTuesday', type: 'bool' },
+  trade_wednesday: { name: 'TradeWednesday', type: 'bool' },
+  trade_thursday: { name: 'TradeThursday', type: 'bool' },
+  trade_friday: { name: 'TradeFriday', type: 'bool' },
+  trade_sunday: { name: 'TradeSunday', type: 'bool' },
+}
+
+function configToSet() {
+  const c = props.report?.config
+  if (!c) return ''
+  const lines = ['; MACD Fest EA configuration', '; Generated from backtest report', '']
+  // Add MagicNumber default
+  lines.push('MagicNumber=123457')
+  for (const [pyKey, spec] of Object.entries(PY_TO_MQ5)) {
+    if (!(pyKey in c)) continue
+    let val = c[pyKey]
+    if (spec.transform) val = spec.transform(val)
+    else if (spec.type === 'bool') val = val ? 'true' : 'false'
+    else if (spec.type === 'string') val = String(val)
+    else val = String(val)
+    lines.push(`${spec.name}=${val}`)
+  }
+  // Dashboard defaults
+  lines.push('')
+  lines.push('; Dashboard')
+  lines.push('ShowDashboard=true')
+  lines.push('MarketOpenDelayMinutes=3')
+  lines.push('')
+  return lines.join('\n')
+}
+
+// ── Copy / Download actions ──
+const copyFeedback = ref('')
+
+async function copyToClipboard(format) {
+  const text = format === 'yaml' ? configToYaml() : configToSet()
+  await navigator.clipboard.writeText(text)
+  copyFeedback.value = format
+  setTimeout(() => { copyFeedback.value = '' }, 2000)
+}
+
+function downloadFile(format) {
+  const text = format === 'yaml' ? configToYaml() : configToSet()
+  const ext = format === 'yaml' ? 'yaml' : 'set'
+  const filename = format === 'yaml' ? 'fest_config.yaml' : 'macd_fest.set'
+  const blob = new Blob([text], { type: 'text/plain' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
 }
 </script>
 
@@ -478,10 +614,34 @@ function fmtConfigVal(val) {
 
     <!-- Config -->
     <section class="section">
-      <h2 class="config-toggle" @click="configOpen = !configOpen">
-        Configuration
-        <svg :class="{ rotated: configOpen }" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
-      </h2>
+      <div class="config-header">
+        <h2 class="config-toggle" @click="configOpen = !configOpen">
+          Configuration
+          <svg :class="{ rotated: configOpen }" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+        </h2>
+        <div v-if="configOpen" class="config-actions">
+          <div class="action-group">
+            <span class="action-label">Copy</span>
+            <button class="action-btn" @click="copyToClipboard('yaml')" :class="{ 'btn-success': copyFeedback === 'yaml' }">
+              {{ copyFeedback === 'yaml' ? 'Copied!' : 'YAML' }}
+            </button>
+            <button class="action-btn" @click="copyToClipboard('set')" :class="{ 'btn-success': copyFeedback === 'set' }">
+              {{ copyFeedback === 'set' ? 'Copied!' : 'SET' }}
+            </button>
+          </div>
+          <div class="action-group">
+            <span class="action-label">Export</span>
+            <button class="action-btn" @click="downloadFile('yaml')">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+              YAML
+            </button>
+            <button class="action-btn" @click="downloadFile('set')">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+              SET
+            </button>
+          </div>
+        </div>
+      </div>
       <div v-if="configOpen" class="config-sections">
         <div v-for="sec in configSections" :key="sec.title" class="config-block">
           <h3>{{ sec.title }}</h3>
@@ -831,12 +991,21 @@ tr:last-child td { border-bottom: none; }
 }
 
 /* ── Config ── */
+.config-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 4px;
+}
 .config-toggle {
   cursor: pointer;
   display: flex;
   align-items: center;
   gap: 6px;
   user-select: none;
+  margin-bottom: 0;
 }
 .config-toggle svg {
   transition: transform 0.2s;
@@ -844,6 +1013,50 @@ tr:last-child td { border-bottom: none; }
 }
 .config-toggle svg.rotated { transform: rotate(180deg); }
 .config-toggle:hover { color: var(--text-primary); }
+
+.config-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.action-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.action-label {
+  font-size: 10px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  font-weight: 500;
+  margin-right: 4px;
+}
+.action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: 'JetBrains Mono', monospace;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.action-btn:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-light);
+  color: var(--text-primary);
+}
+.action-btn.btn-success {
+  background: var(--green-soft);
+  border-color: var(--green);
+  color: var(--green);
+}
 
 .config-sections {
   display: grid;

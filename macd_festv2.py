@@ -152,6 +152,9 @@ class Config:
         # trade_symbols comes as list of [sym, tf] in YAML; convert to tuples
         if "trade_symbols" in raw:
             raw["trade_symbols"] = [tuple(pair) for pair in raw["trade_symbols"]]
+        # Drop unknown keys so old configs don't crash
+        valid = {f.name for f in cls.__dataclass_fields__.values()}
+        raw = {k: v for k, v in raw.items() if k in valid}
         return cls(**raw)
 
 
@@ -846,7 +849,7 @@ def main():
 
     if "--no-report" not in sys.argv:
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        report_dir = os.path.join("fest_reports", ts)
+        report_dir = os.path.join("reports", ts)
         os.makedirs(report_dir, exist_ok=True)
 
         # Merge trades
@@ -909,7 +912,7 @@ def main():
             json.dump(report_json, f, default=str)
 
         # Update top-level manifest
-        base = "fest_reports"
+        base = "reports"
         manifest = sorted(
             [d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d)) and d != "_viewer"],
             reverse=True,
