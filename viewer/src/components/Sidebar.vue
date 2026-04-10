@@ -4,8 +4,9 @@ import { computed } from 'vue'
 const props = defineProps({
   reports: Object,
   selected: String,
+  darkMode: Boolean,
 })
-const emit = defineEmits(['select', 'refresh', 'toggle'])
+const emit = defineEmits(['select', 'refresh', 'toggle', 'toggleTheme'])
 
 const entries = computed(() => {
   return Object.entries(props.reports).map(([key, r]) => {
@@ -18,7 +19,9 @@ const entries = computed(() => {
       '$1-$2-$3 $4:$5:$6'
     )
     const symbols = [...new Set(trades.map(t => t.symbol))].join(', ')
-    return { key, label, tradeCount: trades.length, pnl, winRate, symbols }
+    const initBal = r.config?.initial_balance || 10000
+    const roi = (pnl / initBal) * 100
+    return { key, label, tradeCount: trades.length, pnl, winRate, symbols, roi }
   })
 })
 
@@ -33,11 +36,17 @@ function fmtPnl(val) {
     <div class="sidebar-header">
       <div class="brand">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16l4-8 4 4 4-8"/></svg>
-        <span class="brand-text">MACD Fest</span>
+        <span class="brand-text">Backtest Viewer</span>
       </div>
-      <button class="icon-btn" @click="emit('toggle')" title="Close sidebar">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
-      </button>
+      <div class="header-actions">
+        <button class="icon-btn" @click="emit('toggleTheme')" :title="darkMode ? 'Switch to light mode' : 'Switch to dark mode'">
+          <svg v-if="darkMode" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+        </button>
+        <button class="icon-btn" @click="emit('toggle')" title="Close sidebar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+      </div>
     </div>
 
     <button class="refresh-btn" @click="emit('refresh')">
@@ -65,12 +74,11 @@ function fmtPnl(val) {
           <span>{{ entry.winRate.toFixed(0) }}% win</span>
         </div>
         <div v-if="entry.symbols" class="report-symbols">{{ entry.symbols }}</div>
-        <!-- Mini PnL bar -->
-        <div class="pnl-bar-track">
+        <div class="roi-bar-track" :title="'ROI: ' + entry.roi.toFixed(1) + '%'">
           <div
-            class="pnl-bar-fill"
-            :class="entry.pnl >= 0 ? 'fill-green' : 'fill-red'"
-            :style="{ width: Math.min(100, Math.abs(entry.pnl) / 50) + '%' }"
+            class="roi-bar-fill"
+            :class="entry.roi >= 0 ? 'fill-green' : 'fill-red'"
+            :style="{ width: Math.min(100, Math.abs(entry.roi) / 300 * 100) + '%' }"
           ></div>
         </div>
       </div>
@@ -110,6 +118,12 @@ function fmtPnl(val) {
   font-weight: 700;
   letter-spacing: -0.3px;
   color: var(--text-primary);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .icon-btn {
@@ -217,14 +231,14 @@ function fmtPnl(val) {
   opacity: 0.7;
 }
 
-.pnl-bar-track {
+.roi-bar-track {
   height: 2px;
   background: var(--border);
   border-radius: 1px;
   margin-top: 6px;
   overflow: hidden;
 }
-.pnl-bar-fill {
+.roi-bar-fill {
   height: 100%;
   border-radius: 1px;
   transition: width 0.3s ease;

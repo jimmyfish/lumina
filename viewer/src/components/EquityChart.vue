@@ -18,6 +18,7 @@ const props = defineProps({
   equity: Object,
   chartKey: String,
   initialBalance: { type: Number, default: 10000 },
+  darkMode: Boolean,
 })
 
 const chartData = computed(() => {
@@ -71,65 +72,74 @@ const chartData = computed(() => {
   }
 })
 
-const chartOptions = computed(() => ({
-  animation: false,
-  responsive: true,
-  maintainAspectRatio: false,
-  interaction: {
-    mode: 'index',
-    intersect: false,
-  },
-  plugins: {
-    legend: { display: false },
-    tooltip: {
-      backgroundColor: '#1a2235',
-      titleColor: '#94a3b8',
-      bodyColor: '#f1f5f9',
-      borderColor: '#334155',
-      borderWidth: 1,
-      padding: 10,
-      displayColors: true,
-      titleFont: { size: 11 },
-      bodyFont: { size: 12, family: "'JetBrains Mono', monospace" },
-      callbacks: {
-        label: (ctx) => {
-          if (ctx.datasetIndex === 0) return ` Equity: $${ctx.raw.toFixed(2)}`
-          return ` Drawdown: $${ctx.raw.toFixed(2)}`
+const chartOptions = computed(() => {
+  void props.darkMode
+  const style = getComputedStyle(document.documentElement)
+  const bgCard = style.getPropertyValue('--bg-card').trim()
+  const textMuted = style.getPropertyValue('--text-muted').trim()
+  const textPrimary = style.getPropertyValue('--text-primary').trim()
+  const border = style.getPropertyValue('--border').trim()
+  const borderLight = style.getPropertyValue('--border-light').trim()
+  return {
+    animation: false,
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: {
+      mode: 'index',
+      intersect: false,
+    },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: bgCard,
+        titleColor: textMuted,
+        bodyColor: textPrimary,
+        borderColor: borderLight,
+        borderWidth: 1,
+        padding: 10,
+        displayColors: true,
+        titleFont: { size: 11 },
+        bodyFont: { size: 12, family: "'JetBrains Mono', monospace" },
+        callbacks: {
+          label: (ctx) => {
+            if (ctx.datasetIndex === 0) return ` Equity: $${ctx.raw.toFixed(2)}`
+            return ` Drawdown: $${ctx.raw.toFixed(2)}`
+          }
         }
-      }
-    },
-  },
-  scales: {
-    x: {
-      display: true,
-      ticks: {
-        maxTicksLimit: 10,
-        color: '#475569',
-        font: { size: 10, family: "'JetBrains Mono', monospace" },
-        maxRotation: 0,
       },
-      grid: { color: 'rgba(30, 41, 59, 0.5)', drawBorder: false },
     },
-    y: {
-      position: 'left',
-      ticks: {
-        color: '#475569',
-        font: { size: 10, family: "'JetBrains Mono', monospace" },
-        callback: (v) => '$' + v.toLocaleString(),
+    scales: {
+      x: {
+        display: true,
+        ticks: {
+          maxTicksLimit: 10,
+          color: textMuted,
+          font: { size: 10, family: "'JetBrains Mono', monospace" },
+          maxRotation: 0,
+        },
+        grid: { color: border, drawBorder: false },
       },
-      grid: { color: 'rgba(30, 41, 59, 0.5)', drawBorder: false },
-    },
-    dd: {
-      position: 'right',
-      ticks: {
-        color: '#7f1d1d',
-        font: { size: 10, family: "'JetBrains Mono', monospace" },
-        callback: (v) => '$' + v.toFixed(0),
+      y: {
+        position: 'left',
+        ticks: {
+          color: textMuted,
+          font: { size: 10, family: "'JetBrains Mono', monospace" },
+          callback: (v) => '$' + v.toLocaleString(),
+        },
+        grid: { color: border, drawBorder: false },
       },
-      grid: { display: false },
+      dd: {
+        position: 'right',
+        ticks: {
+          color: '#7f1d1d',
+          font: { size: 10, family: "'JetBrains Mono', monospace" },
+          callback: (v) => '$' + v.toFixed(0),
+        },
+        grid: { display: false },
+      },
     },
-  },
-}))
+  }
+})
 </script>
 
 <template>

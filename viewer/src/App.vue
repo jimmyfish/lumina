@@ -7,6 +7,12 @@ const reports = ref({})
 const selectedKey = ref(null)
 const loading = ref(true)
 const sidebarOpen = ref(true)
+const darkMode = ref(true)
+
+function toggleTheme() {
+  darkMode.value = !darkMode.value
+  document.documentElement.setAttribute('data-theme', darkMode.value ? 'dark' : 'light')
+}
 
 async function fetchReports() {
   loading.value = true
@@ -19,10 +25,6 @@ async function fetchReports() {
       all[ts] = await res.json()
     }
     reports.value = all
-    const keys = Object.keys(all)
-    if (keys.length && !selectedKey.value) {
-      selectedKey.value = keys[0]
-    }
   } catch (e) {
     console.error('Failed to load reports:', e)
   }
@@ -38,9 +40,11 @@ onMounted(fetchReports)
       v-show="sidebarOpen"
       :reports="reports"
       :selected="selectedKey"
+      :darkMode="darkMode"
       @select="selectedKey = $event"
       @refresh="fetchReports"
       @toggle="sidebarOpen = false"
+      @toggleTheme="toggleTheme"
     />
     <main class="content">
       <button v-if="!sidebarOpen" class="sidebar-open-btn" @click="sidebarOpen = true">
@@ -50,11 +54,23 @@ onMounted(fetchReports)
         <div class="loader"></div>
         <span>Loading reports...</span>
       </div>
-      <div v-else-if="!selectedKey" class="placeholder">
-        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#444" stroke-width="1.5"><path d="M9 17H7A5 5 0 017 7h2m6 10h2a5 5 0 000-10h-2m-6 5h6"/></svg>
-        <span>Select a report from the sidebar</span>
+      <div v-else-if="!selectedKey" class="placeholder empty-state">
+        <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="url(#emptyGrad)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+          <defs>
+            <linearGradient id="emptyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="var(--accent)" />
+              <stop offset="100%" stop-color="var(--purple)" />
+            </linearGradient>
+          </defs>
+          <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="9" y1="13" x2="15" y2="13" />
+          <line x1="9" y1="17" x2="13" y2="17" />
+        </svg>
+        <span class="empty-title">No report selected</span>
+        <span class="empty-sub">Pick a report from the sidebar to view stats, trades, and equity curves</span>
       </div>
-      <ReportDetail v-else :report="reports[selectedKey]" :reportKey="selectedKey" />
+      <ReportDetail v-else :report="reports[selectedKey]" :reportKey="selectedKey" :darkMode="darkMode" />
     </main>
   </div>
 </template>
@@ -81,6 +97,29 @@ onMounted(fetchReports)
   --yellow-soft: rgba(245, 158, 11, 0.15);
   --purple: #8b5cf6;
   --cyan: #06b6d4;
+}
+
+[data-theme="light"] {
+  --bg-primary: #f8fafc;
+  --bg-secondary: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f1f5f9;
+  --bg-input: #f1f5f9;
+  --border: #e2e8f0;
+  --border-light: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #94a3b8;
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --green: #059669;
+  --green-soft: rgba(5, 150, 105, 0.1);
+  --red: #dc2626;
+  --red-soft: rgba(220, 38, 38, 0.1);
+  --yellow: #d97706;
+  --yellow-soft: rgba(217, 119, 6, 0.1);
+  --purple: #7c3aed;
+  --cyan: #0891b2;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -152,4 +191,21 @@ body {
   animation: spin 0.8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+.empty-state svg {
+  opacity: 0.5;
+  margin-bottom: 4px;
+}
+.empty-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.empty-sub {
+  font-size: 14px;
+  color: var(--text-muted);
+  max-width: 300px;
+  text-align: center;
+  line-height: 1.5;
+}
 </style>

@@ -17,6 +17,7 @@ ChartJS.register(CategoryScale, LinearScale, BarElement, ArcElement, Tooltip, Le
 const props = defineProps({
   report: Object,
   reportKey: String,
+  darkMode: Boolean,
 })
 
 // ── Core data ──
@@ -106,31 +107,40 @@ const monthlyChartData = computed(() => ({
     borderRadius: 4,
   }],
 }))
-const monthlyChartOpts = {
-  animation: false,
-  responsive: true,
-  maintainAspectRatio: false,
-  plugins: {
-    legend: { display: false },
-    tooltip: {
-      backgroundColor: '#1a2235',
-      titleColor: '#94a3b8',
-      bodyColor: '#f1f5f9',
-      borderColor: '#334155',
-      borderWidth: 1,
-      padding: 10,
-      bodyFont: { size: 12, family: "'JetBrains Mono', monospace" },
-      callbacks: { label: (ctx) => ` P&L: $${ctx.raw.toFixed(2)}` },
+const monthlyChartOpts = computed(() => {
+  void props.darkMode // reactive dependency for theme changes
+  const style = getComputedStyle(document.documentElement)
+  const bgCard = style.getPropertyValue('--bg-card').trim()
+  const textMuted = style.getPropertyValue('--text-muted').trim()
+  const textPrimary = style.getPropertyValue('--text-primary').trim()
+  const border = style.getPropertyValue('--border').trim()
+  const borderLight = style.getPropertyValue('--border-light').trim()
+  return {
+    animation: false,
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: bgCard,
+        titleColor: textMuted,
+        bodyColor: textPrimary,
+        borderColor: borderLight,
+        borderWidth: 1,
+        padding: 10,
+        bodyFont: { size: 12, family: "'JetBrains Mono', monospace" },
+        callbacks: { label: (ctx) => ` P&L: $${ctx.raw.toFixed(2)}` },
+      },
     },
-  },
-  scales: {
-    x: { ticks: { color: '#475569', font: { size: 10 } }, grid: { display: false } },
-    y: {
-      ticks: { color: '#475569', font: { size: 10, family: "'JetBrains Mono', monospace" }, callback: v => '$' + v },
-      grid: { color: 'rgba(30, 41, 59, 0.5)' },
+    scales: {
+      x: { ticks: { color: textMuted, font: { size: 10 } }, grid: { display: false } },
+      y: {
+        ticks: { color: textMuted, font: { size: 10, family: "'JetBrains Mono', monospace" }, callback: v => '$' + v },
+        grid: { color: border },
+      },
     },
-  },
-}
+  }
+})
 
 // ── Win/Loss donut ──
 const donutData = computed(() => ({
@@ -143,21 +153,28 @@ const donutData = computed(() => ({
     hoverOffset: 4,
   }],
 }))
-const donutOpts = {
-  animation: false,
-  responsive: true,
-  maintainAspectRatio: false,
-  cutout: '68%',
-  plugins: {
-    legend: { display: false },
-    tooltip: {
-      backgroundColor: '#1a2235',
-      bodyColor: '#f1f5f9',
-      borderColor: '#334155',
-      borderWidth: 1,
+const donutOpts = computed(() => {
+  void props.darkMode
+  const style = getComputedStyle(document.documentElement)
+  const bgCard = style.getPropertyValue('--bg-card').trim()
+  const textPrimary = style.getPropertyValue('--text-primary').trim()
+  const borderLight = style.getPropertyValue('--border-light').trim()
+  return {
+    animation: false,
+    responsive: true,
+    maintainAspectRatio: false,
+    cutout: '68%',
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: bgCard,
+        bodyColor: textPrimary,
+        borderColor: borderLight,
+        borderWidth: 1,
+      },
     },
-  },
-}
+  }
+})
 
 // ── PnL distribution histogram ──
 const pnlDistribution = computed(() => {
@@ -191,25 +208,34 @@ const distChartData = computed(() => ({
     borderRadius: 2,
   }],
 }))
-const distChartOpts = {
-  animation: false,
-  responsive: true,
-  maintainAspectRatio: false,
-  plugins: {
-    legend: { display: false },
-    tooltip: {
-      backgroundColor: '#1a2235',
-      bodyColor: '#f1f5f9',
-      borderColor: '#334155',
-      borderWidth: 1,
-      bodyFont: { family: "'JetBrains Mono', monospace" },
+const distChartOpts = computed(() => {
+  void props.darkMode
+  const style = getComputedStyle(document.documentElement)
+  const bgCard = style.getPropertyValue('--bg-card').trim()
+  const textMuted = style.getPropertyValue('--text-muted').trim()
+  const textPrimary = style.getPropertyValue('--text-primary').trim()
+  const border = style.getPropertyValue('--border').trim()
+  const borderLight = style.getPropertyValue('--border-light').trim()
+  return {
+    animation: false,
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: bgCard,
+        bodyColor: textPrimary,
+        borderColor: borderLight,
+        borderWidth: 1,
+        bodyFont: { family: "'JetBrains Mono', monospace" },
+      },
     },
-  },
-  scales: {
-    x: { ticks: { color: '#475569', font: { size: 9 }, maxRotation: 0, maxTicksLimit: 8 }, grid: { display: false } },
-    y: { ticks: { color: '#475569', font: { size: 10 } }, grid: { color: 'rgba(30, 41, 59, 0.5)' } },
-  },
-}
+    scales: {
+      x: { ticks: { color: textMuted, font: { size: 9 }, maxRotation: 0, maxTicksLimit: 8 }, grid: { display: false } },
+      y: { ticks: { color: textMuted, font: { size: 10 } }, grid: { color: border } },
+    },
+  }
+})
 
 // ── Trade table ──
 const filterSymbol = ref('ALL')
@@ -265,19 +291,28 @@ const exitReasons = computed(() => {
 
 // ── Config sections ──
 const configOpen = ref(false)
+const isRsima = computed(() => 'rsi_period' in (props.report?.config || {}))
 const configSections = computed(() => {
   const c = props.report?.config
   if (!c) return []
-  return [
-    { title: 'Strategy', items: pick(c, ['macd_fast','macd_slow','macd_signal','strict_histogram','min_histogram_value']) },
+  const strategyItems = isRsima.value
+    ? pick(c, ['rsi_period','rsima_ma_period','rsima_ma_type','rsima_upper','rsima_lower'])
+    : pick(c, ['macd_fast','macd_slow','macd_signal','strict_histogram','min_histogram_value'])
+  const sections = [
+    { title: 'Strategy', items: strategyItems },
     { title: 'Symbols', items: { trade_symbols: c.trade_symbols } },
     { title: 'Risk', items: pick(c, ['manual_lot_size','stop_loss_pct','target_profit_pct','min_distance_points','max_open_trades']) },
     { title: 'Exits', items: pick(c, ['exit_on_reverse','use_trailing','trailing_step_points']) },
-    { title: 'Range Filter', items: pick(c, ['use_range_filter','range_mode','range_min_points','range_max_points']) },
+  ]
+  if (!isRsima.value) {
+    sections.push({ title: 'Range Filter', items: pick(c, ['use_range_filter','range_mode','range_min_points','range_max_points']) })
+  }
+  sections.push(
     { title: 'Session', items: pick(c, ['use_session_filter','use_hour_filter','avoid_hours','use_asian_session','asian_start','asian_end','use_european_session','european_start','european_end','use_us_session','us_start','us_end']) },
     { title: 'Days', items: pick(c, ['use_day_filter','trade_monday','trade_tuesday','trade_wednesday','trade_thursday','trade_friday','trade_sunday']) },
     { title: 'Data', items: pick(c, ['data_source','start_date','end_date','initial_balance']) },
-  ]
+  )
+  return sections
 })
 
 function pick(obj, keys) {
@@ -296,20 +331,27 @@ function fmtConfigVal(val) {
 function configToYaml() {
   const c = props.report?.config
   if (!c) return ''
-  const lines = ['# fest.yaml — MACD Fest backtest configuration', '']
+  const rsima = 'rsi_period' in c
+  const header = rsima ? '# rsima_fest.yaml — RSIma Fest backtest configuration' : '# fest.yaml — MACD Fest backtest configuration'
+  const lines = [header, '']
   const yamlVal = (v) => {
     if (v === null || v === undefined) return 'null'
     if (typeof v === 'boolean') return v ? 'true' : 'false'
     if (typeof v === 'string') return /[:#{}[\],&*?|>!%@`]/.test(v) ? `"${v}"` : v
     return String(v)
   }
+  const strategyKeys = rsima
+    ? ['rsi_period','rsima_ma_period','rsima_ma_type','rsima_upper','rsima_lower']
+    : ['macd_fast','macd_slow','macd_signal','strict_histogram','min_histogram_value']
   const sections = [
-    { comment: '# Strategy', keys: ['macd_fast','macd_slow','macd_signal','strict_histogram','min_histogram_value'] },
+    { comment: '# Strategy', keys: strategyKeys },
     { comment: '# Symbols', keys: ['trade_symbols'] },
     { comment: '# Risk', keys: ['manual_lot_size','stop_loss_pct','target_profit_pct','min_distance_points','max_open_trades'] },
     { comment: '# Exits', keys: ['exit_on_reverse','use_trailing','trailing_step_points'] },
-    { comment: '# Range filter', keys: ['use_range_filter','range_mode','range_min_points','range_max_points'] },
-    { comment: '# Entry', keys: ['min_histogram_value'] },
+    ...(!rsima ? [
+      { comment: '# Range filter', keys: ['use_range_filter','range_mode','range_min_points','range_max_points'] },
+      { comment: '# Entry', keys: ['min_histogram_value'] },
+    ] : []),
     { comment: '# Session filter', keys: ['use_session_filter','use_hour_filter','avoid_hours','use_asian_session','asian_start','asian_end','use_european_session','european_start','european_end','use_us_session','us_start','us_end'] },
     { comment: '# Day filter', keys: ['use_day_filter','trade_monday','trade_tuesday','trade_wednesday','trade_thursday','trade_friday','trade_sunday'] },
     { comment: '# Backtest', keys: ['data_source','start_date','end_date','initial_balance'] },
@@ -343,15 +385,24 @@ function configToYaml() {
 // Maps Python config keys → MQ5 input parameter names
 const PY_TO_MQ5 = {
   trade_symbols: { name: 'TradeSymbols', type: 'string', transform: (v) => Array.isArray(v) ? v.map(p => Array.isArray(p) ? p.join('-') : p).join(',') : String(v) },
+  // MACD strategy
   macd_fast: { name: 'MACD_Fast', type: 'int' },
   macd_slow: { name: 'MACD_Slow', type: 'int' },
   macd_signal: { name: 'MACD_Signal', type: 'int' },
-  max_open_trades: { name: 'MaxOpenTrades', type: 'int' },
   strict_histogram: { name: 'StrictHistogram', type: 'bool' },
   use_range_filter: { name: 'UseRangeFilter', type: 'bool' },
   range_mode: { name: 'RangeMode', type: 'enum', transform: (v) => v === 'MACD' ? '1' : '0' },
   range_min_points: { name: 'RangeMinPoints', type: 'int' },
   range_max_points: { name: 'RangeMaxPoints', type: 'int' },
+  min_histogram_value: { name: 'MinHistogramValue', type: 'double' },
+  // RSIma strategy
+  rsi_period: { name: 'RSI_Period', type: 'int' },
+  rsima_ma_period: { name: 'RSIma_MA_Period', type: 'int' },
+  rsima_ma_type: { name: 'RSIma_MA_Type', type: 'string' },
+  rsima_upper: { name: 'RSIma_Upper', type: 'double' },
+  rsima_lower: { name: 'RSIma_Lower', type: 'double' },
+  // Shared
+  max_open_trades: { name: 'MaxOpenTrades', type: 'int' },
   manual_lot_size: { name: 'ManualLotSize', type: 'double' },
   stop_loss_pct: { name: 'StopLossPct', type: 'double' },
   target_profit_pct: { name: 'TargetProfitPct', type: 'double' },
@@ -359,7 +410,6 @@ const PY_TO_MQ5 = {
   exit_on_reverse: { name: 'ExitOnReverse', type: 'bool' },
   use_trailing: { name: 'UseTrailing', type: 'bool' },
   trailing_step_points: { name: 'TrailingStepPoints', type: 'int' },
-  min_histogram_value: { name: 'MinHistogramValue', type: 'double' },
   use_session_filter: { name: 'UseSessionFilter', type: 'bool' },
   use_hour_filter: { name: 'UseHourFilter', type: 'bool' },
   avoid_hours: { name: 'AvoidHours', type: 'string', transform: (v) => Array.isArray(v) ? v.join(',') : (v || '') },
@@ -384,7 +434,9 @@ const PY_TO_MQ5 = {
 function configToSet() {
   const c = props.report?.config
   if (!c) return ''
-  const lines = ['; MACD Fest EA configuration', '; Generated from backtest report', '']
+  const rsima = 'rsi_period' in c
+  const eaName = rsima ? 'RSIma Fest' : 'MACD Fest'
+  const lines = [`; ${eaName} EA configuration`, '; Generated from backtest report', '']
   // Add MagicNumber default
   lines.push('MagicNumber=123457')
   for (const [pyKey, spec] of Object.entries(PY_TO_MQ5)) {
@@ -457,7 +509,7 @@ function downloadFile(format) {
     <!-- Equity Chart -->
     <section v-if="report?.equity" class="section">
       <h2>Equity Curve</h2>
-      <EquityChart :equity="report.equity" :chartKey="reportKey" :initialBalance="initialBalance" />
+      <EquityChart :equity="report.equity" :chartKey="reportKey" :initialBalance="initialBalance" :darkMode="darkMode" />
     </section>
 
     <!-- Charts Row: Monthly + Donut + Distribution -->
