@@ -4,7 +4,8 @@ configs/*
 *.yaml
 *.bak
 
-*test*
+*_test_*
+*test_*
 mt5_data/*
 !mt5_data/.gitkeep
 
@@ -13,3 +14,5 @@ fest_reports/*
 
 reports/*
 !reports/.gitkeep
+
+**/__pycache__
